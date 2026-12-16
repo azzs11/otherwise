@@ -104,7 +104,7 @@ def main() -> None:
                     )
 
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
-    out = cfg.out_dir / f"p3b_bias_n{len(X)}.json"
+    out = cfg.out_dir / f"p3b_bias_n{len(X)}_s{'-'.join(map(str, SEEDS))}.json"
     out.write_text(
         json.dumps({"seeds": SEEDS, "strengths": STRENGTHS, "rows": rows, "ranks": ranks}, indent=2)
     )

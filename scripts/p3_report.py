@@ -1,6 +1,6 @@
 """Summarise P3a / P3b results into tables (stdout + markdown) and figures.
 
-uv run python scripts/p3_report.py outputs/p3a_signals_n300000.json outputs/p3b_bias_n200000.json
+uv run python scripts/p3_report.py outputs/p3a_signals_n300000.json outputs/p3b_bias_n200000_s*.json
 """
 
 from __future__ import annotations
@@ -48,10 +48,11 @@ def report_p3a(path: Path) -> str:
     return out
 
 
-def report_p3b(path: Path) -> str:
-    d = json.loads(path.read_text())
-    rows = pd.DataFrame(d["rows"])
-    ranks = pd.DataFrame(d["ranks"])
+def report_p3b(paths: list[Path]) -> str:
+    ds = [json.loads(p.read_text()) for p in paths]
+    d = ds[0]
+    rows = pd.concat([pd.DataFrame(x["rows"]) for x in ds], ignore_index=True)
+    ranks = pd.concat([pd.DataFrame(x["ranks"]) for x in ds], ignore_index=True)
     rows["qini_drift"] = rows.qini_biased - rows.qini_clean
     kinds = list(d["strengths"])
 
@@ -84,10 +85,11 @@ def report_p3b(path: Path) -> str:
 
 
 def main() -> None:
-    parts = []
-    for arg in sys.argv[1:]:
-        p = Path(arg)
-        parts.append(report_p3a(p) if "p3a" in p.name else report_p3b(p))
+    paths = [Path(a) for a in sys.argv[1:]]
+    parts = [report_p3a(p) for p in paths if "p3a_signals" in p.name]
+    p3b = [p for p in paths if "p3b" in p.name]
+    if p3b:
+        parts.append(f"(P3b merged from {len(p3b)} file(s))\n\n" + report_p3b(p3b))
     text = "\n".join(parts)
     print(text)
     Path("outputs/p3_report.md").write_text(text)
