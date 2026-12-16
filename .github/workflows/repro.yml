@@ -1,0 +1,26 @@
+name: repro-quick
+# End-to-end pipeline on small samples from a cold clone: downloads the real data,
+# verifies its checksum, and runs every phase script.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: criteo-v2.1-2716e1bf
+      - run: uv sync --locked
+      - run: make quick
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quick-outputs
+          path: outputs/quick
