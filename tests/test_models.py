@@ -1,9 +1,10 @@
 import numpy as np
+import pytest
 
 from counterfact.data import train_test_split_uplift
 from counterfact.data.synthetic import make_synthetic
 from counterfact.metrics import pehe
-from counterfact.models import MetaLearner, TARNet
+from counterfact.models import CATEEnsemble, CFRNet, Dragonnet, MetaLearner, TARNet
 from counterfact.seed import set_seed
 
 
@@ -35,3 +36,44 @@ def test_tarnet_is_deterministic():
     a, _ = _fit(TARNet(outcome="continuous", epochs=3), "constant")
     b, _ = _fit(TARNet(outcome="continuous", epochs=3), "constant")
     np.testing.assert_allclose(a, b)
+
+
+DEEP = [TARNet, CFRNet, Dragonnet]
+
+
+@pytest.mark.parametrize("cls", DEEP)
+def test_deep_models_recover_effect_continuous(cls):
+    tau_hat, tau = _fit(cls(outcome="continuous", epochs=40, batch_size=256), "heterogeneous")
+    assert np.corrcoef(tau_hat, tau)[0, 1] > 0.7
+
+
+@pytest.mark.parametrize("cls", DEEP)
+def test_deep_models_binary_outputs_are_probability_differences(cls):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(3000, 4)).astype(np.float32)
+    t = (rng.random(3000) < 0.8).astype(int)
+    y = (rng.random(3000) < 0.1 + 0.2 * t * (X[:, 0] > 0)).astype(np.float32)
+    m = cls(epochs=5).fit(X, t, y)
+    tau = m.predict_cate(X)
+    assert np.all(np.abs(tau) <= 1)
+    assert np.corrcoef(tau, X[:, 0] > 0)[0, 1] > 0.3
+
+
+def test_dragonnet_propensity_tracks_assignment():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(5000, 4)).astype(np.float32)
+    e = 1 / (1 + np.exp(-2 * X[:, 0]))
+    t = (rng.random(5000) < e).astype(int)
+    y = (X[:, 1] + t).astype(np.float32)
+    m = Dragonnet(outcome="continuous", epochs=20).fit(X, t, y)
+    assert np.corrcoef(m.predict_propensity(X), e)[0, 1] > 0.8
+
+
+def test_ensemble_gives_positive_spread_and_mean():
+    rng = set_seed(0)
+    d = make_synthetic(3000, rng=rng)
+    ens = CATEEnsemble(lambda s: TARNet(outcome="continuous", epochs=5, seed=s), n_members=3)
+    ens.fit(d.X, d.t, d.y)
+    mean, sd = ens.predict_interval(d.X)
+    assert np.all(sd > 0)
+    np.testing.assert_allclose(mean, ens.predict_members(d.X).mean(0))

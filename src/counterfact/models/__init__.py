@@ -1,5 +1,6 @@
 from counterfact.models.base import CATEEstimator
+from counterfact.models.deep import CFRNet, Dragonnet, TARNet
+from counterfact.models.ensemble import CATEEnsemble
 from counterfact.models.meta import MetaLearner
-from counterfact.models.tarnet import TARNet
 
-__all__ = ["CATEEstimator", "MetaLearner", "TARNet"]
+__all__ = ["CATEEnsemble", "CATEEstimator", "CFRNet", "Dragonnet", "MetaLearner", "TARNet"]
