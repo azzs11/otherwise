@@ -18,7 +18,7 @@ from scipy.special import expit
 
 from counterfact.data.dataset import UpliftData
 
-SCENARIOS = ("heterogeneous", "constant", "none", "sparse")
+SCENARIOS = ("heterogeneous", "constant", "none", "sparse", "realistic")
 
 
 def _standardise(X: np.ndarray) -> np.ndarray:
@@ -36,7 +36,8 @@ def make_semisynthetic(
     """Simulate outcomes on real covariates ``X`` with a planted effect.
 
     Scenarios: ``heterogeneous`` (smooth, sign-changing), ``constant`` (same logit shift for
-    everyone), ``none`` (placebo: tau = 0), ``sparse`` (only ~15% of units respond).
+    everyone), ``none`` (placebo: tau = 0), ``sparse`` (only ~15% of units respond),
+    ``realistic`` (ad-like: positive average lift, smooth heterogeneity, rarely negative).
     """
     if scenario not in SCENARIOS:
         raise ValueError(f"scenario must be one of {SCENARIOS}")
@@ -47,6 +48,9 @@ def make_semisynthetic(
     f = 0.8 * np.tanh(Z[:, 0]) + 0.5 * np.tanh(Z[:, 2]) * np.tanh(Z[:, 9]) - 0.3 * np.abs(np.tanh(Z[:, 7]))
     if scenario == "heterogeneous":
         g = 0.9 * np.tanh(Z[:, 2]) + 0.6 * np.tanh(Z[:, 10]) + 0.2
+    elif scenario == "realistic":
+        # ad-like: a positive average lift that varies smoothly and is rarely negative
+        g = 0.35 + 0.3 * np.tanh(Z[:, 2]) + 0.2 * np.tanh(Z[:, 10])
     elif scenario == "constant":
         g = np.full(len(Z), 0.5)
     elif scenario == "sparse":

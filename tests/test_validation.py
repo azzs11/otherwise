@@ -64,3 +64,63 @@ def test_paired_bootstrap_separates_good_from_bad(rct):
     )
     assert res["good"] == (0.0, 0.0, 0.0)
     assert res["bad"][1] > 0  # whole CI above zero: bad is significantly worse
+
+
+@pytest.fixture(scope="module")
+def confounded():
+    """Observational data: treatment depends on x0, which also drives the outcome."""
+    rng = np.random.default_rng(0)
+    n = 60_000
+    X = rng.normal(size=(n, 3))
+    e = 1 / (1 + np.exp(-1.5 * X[:, 0]))
+    t = (rng.random(n) < e).astype(int)
+    tau = 0.1 + 0.08 * np.tanh(X[:, 1])
+    base = 0.2 + 0.1 * np.tanh(X[:, 0])
+    y = (rng.random(n) < base + t * tau).astype(float)
+    return X, t, y, tau, e
+
+
+def test_nuisance_recovers_propensity(confounded):
+    from counterfact.validation import fit_nuisance
+
+    X, t, y, _, e = confounded
+    nu = fit_nuisance(X, t, y)
+    assert np.corrcoef(nu.e, e)[0, 1] > 0.95
+
+
+def test_dr_risk_differences_track_pehe_under_confounding(confounded):
+    from counterfact.validation import fit_nuisance, r_loss, tau_risk_dr
+
+    X, t, y, tau, _ = confounded
+    nu = fit_nuisance(X, t, y)
+    rng = np.random.default_rng(1)
+    good, bad = tau + 0.02 * rng.normal(size=len(tau)), tau + 0.15 * rng.normal(size=len(tau))
+    assert tau_risk_dr(tau, t, y, nu) < tau_risk_dr(good, t, y, nu) < tau_risk_dr(bad, t, y, nu)
+    assert r_loss(tau, t, y, nu) < r_loss(bad, t, y, nu)
+    # E[risk(a) - risk(b)] = PEHE(a)^2 - PEHE(b)^2
+    d_risk = tau_risk_dr(bad, t, y, nu) - tau_risk_dr(tau, t, y, nu)
+    d_pehe = np.mean((bad - tau) ** 2)
+    assert d_risk == pytest.approx(d_pehe, rel=0.15)
+
+
+def test_nuisance_handles_single_class_fold():
+    from counterfact.validation import fit_nuisance
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(200, 2))
+    t = rng.integers(0, 2, 200)
+    nu = fit_nuisance(X, t, np.zeros(200))
+    assert np.all(nu.mu0 == 0) and np.all(nu.mu1 == 0)
+
+
+def test_nuisance_survives_rare_outcome():
+    """Regression: a fold with a single positive crashed sklearn's early-stopping split."""
+    from counterfact.validation import fit_nuisance
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(3000, 2))
+    t = rng.integers(0, 2, 3000)
+    y = np.zeros(3000)
+    y[:3] = 1.0  # three positives in total
+    nu = fit_nuisance(X, t, y)
+    assert np.all(np.isfinite(nu.mu0)) and np.all(np.isfinite(nu.mu1)) and np.all(np.isfinite(nu.e))

@@ -133,3 +133,99 @@ def paired_bootstrap(
         lo, hi = np.percentile(draws[k], [2.5, 97.5])
         out[k] = (float(point[k]), float(lo), float(hi))
     return out
+
+
+# ---------------------------------------------------------------------------
+# Nuisance-corrected signals: usable when treatment is NOT randomised in the
+# validation data (e.g. selection bias in the logs), as long as the drivers of
+# treatment are observed.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Nuisance:
+    e: np.ndarray  # P(T=1 | x), cross-fitted, clipped
+    mu0: np.ndarray  # E[Y | x, T=0]
+    mu1: np.ndarray  # E[Y | x, T=1]
+
+    @property
+    def m(self) -> np.ndarray:  # E[Y | x]
+        return self.e * self.mu1 + (1 - self.e) * self.mu0
+
+
+MIN_CLASS_COUNT = 20
+
+
+def _fit_predict(model, Xtr, ytr, Xte, binary: bool) -> np.ndarray:
+    if binary:
+        # Too few cases of the rarer class to fit (and early stopping's stratified split
+        # needs >= 2 per class): fall back to the base rate. Happens with rare outcomes.
+        if min(int(np.sum(ytr == 1)), int(np.sum(ytr == 0))) < MIN_CLASS_COUNT:
+            return np.full(len(Xte), float(np.mean(ytr)) if len(ytr) else 0.0)
+        return model.fit(Xtr, ytr).predict_proba(Xte)[:, 1]
+    return model.fit(Xtr, ytr).predict(Xte)
+
+
+def fit_nuisance(
+    X: np.ndarray, t, y, n_folds: int = 2, seed: int = 0, clip: float = 0.01, max_iter: int = 200
+) -> Nuisance:
+    """Cross-fitted propensity and arm-wise outcome models (gradient boosting).
+
+    Each unit's nuisance values come from models fit on the other folds, so the
+    signals below are not biased by overfitting (Chernozhukov et al., 2018).
+    """
+    from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+    from threadpoolctl import threadpool_limits
+
+    t = np.asarray(t).astype(int)
+    y = np.asarray(y, dtype=float)
+    binary = bool(np.isin(y, (0.0, 1.0)).all())
+    n = len(t)
+    rng = np.random.default_rng(seed)
+    fold = rng.integers(0, n_folds, n)
+    e, mu0, mu1 = np.empty(n), np.empty(n), np.empty(n)
+
+    def clf():
+        return HistGradientBoostingClassifier(
+            max_iter=max_iter, random_state=seed, early_stopping=True  # pyright: ignore[reportArgumentType]
+        )  # pyright: ignore[reportArgumentType]
+
+    def reg():
+        return HistGradientBoostingRegressor(
+            max_iter=max_iter, random_state=seed, early_stopping=True  # pyright: ignore[reportArgumentType]
+        )  # pyright: ignore[reportArgumentType]
+
+    with threadpool_limits(1 if n < 100_000 else 4):
+        for k in range(n_folds):
+            tr, te = fold != k, fold == k
+            e[te] = _fit_predict(clf(), X[tr], t[tr], X[te], binary=True)
+            for arm, out in ((0, mu0), (1, mu1)):
+                a = tr & (t == arm)
+                out[te] = _fit_predict(clf() if binary else reg(), X[a], y[a], X[te], binary)
+    return Nuisance(np.clip(e, clip, 1 - clip), mu0, mu1)
+
+
+def dr_pseudo_outcome(t, y, nu: Nuisance) -> np.ndarray:
+    """AIPW pseudo-outcome: unbiased for tau(x) if either the propensity or the outcome model is right."""
+    t = np.asarray(t, dtype=float)
+    y = np.asarray(y, dtype=float)
+    return nu.mu1 - nu.mu0 + t * (y - nu.mu1) / nu.e - (1 - t) * (y - nu.mu0) / (1 - nu.e)
+
+
+def tau_risk_dr(tau_hat, t, y, nu: Nuisance) -> float:
+    """Doubly-robust tau-risk (Saito & Yasui, 2020): mean((Gamma_DR - tau_hat)^2)."""
+    return float(np.mean((dr_pseudo_outcome(t, y, nu) - np.asarray(tau_hat, dtype=float)) ** 2))
+
+
+def tau_risk_ipw_estimated(tau_hat, t, y, nu: Nuisance) -> float:
+    """IPW tau-risk with the estimated propensity e(x) instead of a constant p."""
+    t = np.asarray(t, dtype=float)
+    g = np.asarray(y, dtype=float) * (t - nu.e) / (nu.e * (1 - nu.e))
+    return float(np.mean((g - np.asarray(tau_hat, dtype=float)) ** 2))
+
+
+def r_loss(tau_hat, t, y, nu: Nuisance) -> float:
+    """R-loss (Nie & Wager, 2021): mean(((Y - m(x)) - (T - e(x)) tau_hat(x))^2)."""
+    t = np.asarray(t, dtype=float)
+    y = np.asarray(y, dtype=float)
+    return float(np.mean(((y - nu.m) - (t - nu.e) * np.asarray(tau_hat, dtype=float)) ** 2))

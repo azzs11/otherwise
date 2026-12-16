@@ -41,3 +41,8 @@ def test_heterogeneous_effect_has_real_spread(X):
     d = make_semisynthetic(X, "heterogeneous")
     assert d.tau.std() > 0.5 * abs(d.tau.mean()) and d.tau.std() > 0.01
     assert (d.tau < 0).mean() > 0.1  # sign-changing: some units are harmed
+
+
+def test_realistic_is_mostly_positive_with_spread(X):
+    d = make_semisynthetic(X, "realistic")
+    assert d.tau.mean() > 0.01 and (d.tau < 0).mean() < 0.15 and d.tau.std() > 0.005
