@@ -80,3 +80,8 @@ tests (Chernozhukov et al.), transformed-outcome risk (Athey & Imbens, 2016; Sch
 ensembles (Lakshminarayanan et al., 2017), and the Criteo Uplift dataset (Diemert et al., 2018).
 The open problems this project attempts are stated in Panagopoulos et al. (2026, arXiv 2605.10430) and
 Yang et al. (2026, arXiv 2603.20775).
+
+## License
+
+Code: MIT (see `LICENSE`). The Criteo Uplift dataset is licensed separately under CC BY-NC-SA 4.0
+(non-commercial). This repo does not redistribute it; `make data` downloads it from the source.

@@ -3,6 +3,7 @@ name = "counterfact"
 version = "0.1.0"
 description = "Deep treatment-effect estimation and uplift decisions, with validation you can trust on real data."
 readme = "README.md"
+license = "MIT"
 authors = [
     { name = "azzs11", email = "akchhya.dev@gmail.com" }
 ]
