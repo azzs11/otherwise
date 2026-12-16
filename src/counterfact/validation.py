@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import spearmanr
+from scipy.stats import rankdata
 
 
 @dataclass(frozen=True)
@@ -104,7 +104,7 @@ def stability(member_preds: np.ndarray, top_fraction: float = 0.2) -> Stability:
     rho, jac = [], []
     for i in range(len(m)):
         for j in range(i + 1, len(m)):
-            rho.append(spearmanr(m[i], m[j]).statistic)
+            rho.append(float(np.corrcoef(rankdata(m[i]), rankdata(m[j]))[0, 1]))
             jac.append(len(tops[i] & tops[j]) / len(tops[i] | tops[j]))
     return Stability(float(np.mean(rho)), float(np.mean(jac)))
 
@@ -128,4 +128,8 @@ def paired_bootstrap(
         ref = signal(preds[reference][idx], t[idx], y[idx])
         for k, v in preds.items():
             draws[k].append(signal(v[idx], t[idx], y[idx]) - ref)
-    return {k: (float(point[k]), *map(float, np.percentile(draws[k], [2.5, 97.5]))) for k in preds}
+    out: dict[str, tuple[float, float, float]] = {}
+    for k in preds:
+        lo, hi = np.percentile(draws[k], [2.5, 97.5])
+        out[k] = (float(point[k]), float(lo), float(hi))
+    return out

@@ -42,3 +42,17 @@ def test_budget_curve_peaks_near_responder_share():
     t, y, tau = _rct()
     c = budget_curve(tau, t, y, 0.5)
     assert c.fraction[np.argmax(c.value)] == pytest.approx(0.5, abs=0.1)
+
+
+@pytest.mark.parametrize(
+    "kw,msg",
+    [
+        (dict(rule="nope", tau=np.zeros(3)), "unknown rule"),
+        (dict(rule="threshold"), "needs tau"),
+        (dict(rule="budget", tau=np.zeros(3)), "needs fraction"),
+        (dict(rule="conservative", tau=np.zeros(3)), "needs std"),
+    ],
+)
+def test_decide_validates_arguments(kw, msg):
+    with pytest.raises(ValueError, match=msg):
+        decide(t=np.array([0, 1, 1]), y=np.zeros(3), propensity=0.5, **kw)

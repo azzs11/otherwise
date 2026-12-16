@@ -266,4 +266,5 @@ class Dragonnet(_DeepCATE):
 
     def predict_propensity(self, X: np.ndarray) -> np.ndarray:
         _, _, g = self._forward_all(X)
+        assert g is not None, "Dragonnet always has a propensity head"
         return torch.sigmoid(g).cpu().numpy()

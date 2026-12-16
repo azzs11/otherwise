@@ -18,15 +18,20 @@ class MetaLearner:
             raise ValueError(f"kind must be one of {sorted(_KINDS)}")
         self.kind = kind
         self.name = f"{kind.upper()}-learner"
-        gb = dict(max_iter=max_iter, random_state=seed, early_stopping=True)
-        reg = HistGradientBoostingRegressor(**gb)
+        reg = HistGradientBoostingRegressor(
+            max_iter=max_iter, random_state=seed, early_stopping=True  # pyright: ignore[reportArgumentType]
+        )  # pyright: ignore[reportArgumentType]
         if kind == "s":
             self._est = SLearner(overall_model=reg)
         elif kind == "t":
             self._est = TLearner(models=reg)
         else:
-            prop = HistGradientBoostingClassifier(**gb)
-            self._est = XLearner(models=reg, propensity_model=prop)
+            prop = HistGradientBoostingClassifier(
+                max_iter=max_iter,
+                random_state=seed,
+                early_stopping=True,  # pyright: ignore[reportArgumentType]
+            )  # pyright: ignore[reportArgumentType]
+            self._est = XLearner(models=reg, propensity_model=prop)  # pyright: ignore[reportArgumentType]
 
     def fit(self, X: np.ndarray, t: np.ndarray, y: np.ndarray) -> MetaLearner:
         # OpenMP over all cores is far slower for these fits (oversubscription; ~50x at n~2k)

@@ -11,10 +11,16 @@ from collections.abc import Callable
 
 import numpy as np
 
+from counterfact.models.base import CATEEstimator
+
 
 class CATEEnsemble:
     def __init__(
-        self, factory: Callable[[int], object], n_members: int = 5, bootstrap: bool = False, seed: int = 0
+        self,
+        factory: Callable[[int], CATEEstimator],
+        n_members: int = 5,
+        bootstrap: bool = False,
+        seed: int = 0,
     ):
         if n_members < 2:
             raise ValueError("need at least 2 members for an uncertainty estimate")
@@ -23,7 +29,7 @@ class CATEEnsemble:
 
     def fit(self, X: np.ndarray, t: np.ndarray, y: np.ndarray) -> CATEEnsemble:
         rng = np.random.default_rng(self.seed)
-        self.members_ = []
+        self.members_: list[CATEEstimator] = []
         for k in range(self.n_members):
             m = self.factory(self.seed + k)
             if self.bootstrap:

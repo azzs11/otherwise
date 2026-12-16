@@ -56,7 +56,7 @@ def make_semisynthetic(
     else:
         g = np.zeros(len(Z))
 
-    b0 = brentq(lambda b: expit(b + f).mean() - base_rate, -20, 20)
+    b0 = float(brentq(lambda b: expit(b + f).mean() - base_rate, -20, 20))  # type: ignore[arg-type]
     p0 = expit(b0 + f)
     p1 = expit(b0 + f + strength * g)
     t = (rng.random(len(Z)) < p).astype(np.int64)

@@ -79,14 +79,20 @@ def decide(
     z: float = 1.0,
 ) -> Decision:
     """Apply a rule and report its net value against the treat-all / treat-none baselines."""
+    if rule not in ("threshold", "budget", "conservative"):
+        raise ValueError(f"unknown rule {rule!r}")
+    if tau is None:
+        raise ValueError(f"rule {rule!r} needs tau")
     if rule == "threshold":
         treat = treat_threshold(tau, cost)
     elif rule == "budget":
+        if fraction is None:
+            raise ValueError("rule 'budget' needs fraction")
         treat = treat_budget(tau, fraction)
-    elif rule == "conservative":
-        treat = treat_conservative(tau, std, cost, z)
     else:
-        raise ValueError(f"unknown rule {rule!r}")
+        if std is None:
+            raise ValueError("rule 'conservative' needs std")
+        treat = treat_conservative(tau, std, cost, z)
     n = len(np.asarray(t))
     v = net_value(treat, t, y, propensity, cost)
     v_all = net_value(np.ones(n, bool), t, y, propensity, cost)

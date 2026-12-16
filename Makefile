@@ -10,7 +10,8 @@ data:
 	$(PY) scripts/download_data.py
 
 test:
-	uv run pytest -q
+	uv run pyright
+	uv run pytest -q --cov=counterfact --cov-fail-under=90
 
 p0: data
 	CF_SAMPLE_SIZE=200000 $(PY) scripts/p0_baselines.py
