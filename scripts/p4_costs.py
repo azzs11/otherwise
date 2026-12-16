@@ -1,0 +1,107 @@
+"""When does targeting pay? Net policy value vs treatment cost on real Criteo.
+
+Uses saved test-set predictions (from p3a_followup.py). For each per-unit treatment cost c
+(in visits), the threshold rule treats units with tau_hat > c. It is compared with the best
+blanket policy, max(treat-all, treat-none), with a paired bootstrap 95% CI on the gain.
+Because the rule thresholds on the *level* of tau_hat, it rewards well-calibrated effect
+scales; Qini ignores scale entirely.
+
+    uv run python scripts/p4_costs.py outputs/p3a_real_preds.npz
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import seaborn as sns  # noqa: E402
+
+COSTS = [0.0, 0.002, 0.005, 0.0075, 0.01, 0.0125, 0.015, 0.02, 0.03]
+SHOW = ["T-learner", "X-learner", "TARNet", "TARNet(nocal)", "CFRNet(a=0.1)", "Dragonnet"]
+N_BOOT = 200
+
+
+def main() -> None:
+    z = np.load(sys.argv[1])
+    t, y = z["t"].astype(bool), z["y"].astype(float)
+    p = float(t.mean())
+    models = [k for k in z.files if k not in ("t", "y")]
+    n = len(t)
+    # per-unit IPW contributions: value(pi) = mean(c1 * pi + c0 * (1 - pi))
+    c1 = np.where(t, y / p, 0.0)
+    c0 = np.where(~t, y / (1 - p), 0.0)
+    rng = np.random.default_rng(0)
+    boots = [rng.integers(0, n, n) for _ in range(N_BOOT)]
+
+    def net(treat, cost, idx=None):
+        if idx is not None:
+            treat, a1, a0 = treat[idx], c1[idx], c0[idx]
+        else:
+            a1, a0 = c1, c0
+        return float(np.mean(a1 * treat + a0 * (1 - treat)) - cost * treat.mean())
+
+    rows = []
+    for cost in COSTS:
+        ones, zeros = np.ones(n), np.zeros(n)
+        base = max(net(ones, cost), net(zeros, cost))
+        base_b = [max(net(ones, cost, i), net(zeros, cost, i)) for i in boots]
+        rows.append(
+            {
+                "cost": cost,
+                "model": "best blanket",
+                "share": float(net(ones, cost) > net(zeros, cost)),
+                "gain": 0.0,
+                "lo": 0.0,
+                "hi": 0.0,
+            }
+        )
+        for m in models:
+            treat = (z[m] > cost).astype(float)
+            g = net(treat, cost) - base
+            gb = [net(treat, cost, i) - b for i, b in zip(boots, base_b, strict=True)]
+            lo, hi = np.percentile(gb, [2.5, 97.5])
+            rows.append(
+                {
+                    "cost": cost,
+                    "model": m,
+                    "share": float(treat.mean()),
+                    "gain": g,
+                    "lo": float(lo),
+                    "hi": float(hi),
+                }
+            )
+            if m in SHOW:
+                star = "*" if lo > 0 else ("-" if hi < 0 else "")
+                print(
+                    f"c={cost:<7} {m:15s} share={treat.mean():.3f} gain={g:+.5f} [{lo:+.5f},{hi:+.5f}] {star}"
+                )
+
+    out = Path("outputs")
+    (out / "p4_costs.json").write_text(json.dumps(rows, indent=2))
+    sns.set_theme(style="whitegrid")
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    for m in SHOW:
+        r = [x for x in rows if x["model"] == m]
+        ax.plot([x["cost"] for x in r], [x["gain"] for x in r], marker="o", ms=3, label=m)
+        ax.fill_between([x["cost"] for x in r], [x["lo"] for x in r], [x["hi"] for x in r], alpha=0.12)
+    ax.axhline(0, color="k", lw=1, ls="--", label="best blanket policy")
+    ax.set(
+        xlabel="cost of treating one user (in visits)",
+        ylabel="net gain over best blanket policy",
+        title="When does targeting pay? (real Criteo, 95% CI)",
+    )
+    ax.legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    (out / "figures").mkdir(parents=True, exist_ok=True)
+    fig.savefig(out / "figures" / "p4_costs.png", dpi=150)
+    print("wrote outputs/p4_costs.json, outputs/figures/p4_costs.png")
+
+
+if __name__ == "__main__":
+    main()
