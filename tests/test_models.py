@@ -77,3 +77,15 @@ def test_ensemble_gives_positive_spread_and_mean():
     mean, sd = ens.predict_interval(d.X)
     assert np.all(sd > 0)
     np.testing.assert_allclose(mean, ens.predict_members(d.X).mean(0))
+
+
+@pytest.mark.parametrize("cls", DEEP)
+def test_head_recalibration_matches_arm_means(cls):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(20_000, 4)).astype(np.float32)
+    t = (rng.random(20_000) < 0.85).astype(int)
+    y = (rng.random(20_000) < 0.05 + 0.02 * t).astype(np.float32)
+    m = cls(epochs=3).fit(X, t, y)
+    p0, p1 = m.predict_outcomes(X)
+    assert p0[t == 0].mean() == pytest.approx(y[t == 0].mean(), abs=2e-3)
+    assert p1[t == 1].mean() == pytest.approx(y[t == 1].mean(), abs=2e-3)

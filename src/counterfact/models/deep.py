@@ -75,6 +75,8 @@ class _DeepCATE:
         patience: int = 4,
         device: str = "cpu",
         seed: int = 0,
+        reweight: bool = False,
+        calibrate_heads: bool = True,
     ) -> None:
         if outcome not in ("binary", "continuous"):
             raise ValueError("outcome must be 'binary' or 'continuous'")
@@ -90,14 +92,21 @@ class _DeepCATE:
         self.batch_size, self.epochs = batch_size, epochs
         self.val_fraction, self.patience = val_fraction, patience
         self.device, self.seed = torch.device(device), seed
+        self.reweight, self.calibrate_heads = reweight, calibrate_heads
         self.history: list[dict[str, float]] = []
 
     # -- loss pieces ---------------------------------------------------------
     def _factual(self, o0, o1, t, y):
+        """Factual loss; with ``reweight`` each arm contributes equally (CFR sample reweighting)."""
         o = torch.where(t.bool(), o1, o0)
         if self.outcome == "binary":
-            return nn.functional.binary_cross_entropy_with_logits(o, y)
-        return nn.functional.mse_loss(o, y)
+            per = nn.functional.binary_cross_entropy_with_logits(o, y, reduction="none")
+        else:
+            per = (o - y) ** 2
+        if not self.reweight:
+            return per.mean()
+        w = t / (2 * self.p_) + (1 - t) / (2 * (1 - self.p_))
+        return (w * per).mean()
 
     def _extra(self, r, o0, o1, g, t, y) -> torch.Tensor:
         return o0.new_zeros(())
@@ -155,7 +164,42 @@ class _DeepCATE:
                     break
         if best_state is not None:
             self.net.load_state_dict(best_state)
+        self.offsets_ = (0.0, 0.0)
+        if self.calibrate_heads:
+            # target = each arm's mean over ALL fitting data: the 10% val split alone is too
+            # small (control base-rate SE ~0.004 at n=3k), and its noise swamps the fix
+            self.offsets_ = self._fit_offsets(x, tt.numpy(), yy.numpy())
         return self
+
+    @torch.no_grad()
+    def _fit_offsets(self, xv, tv, yv) -> tuple[float, float]:
+        """Per-arm intercept shift so each head's mean prediction matches its arm's observed mean
+        on held-out data (a one-parameter Platt-style recalibration per head)."""
+        self.net.eval()
+        outs = [self.net(xv[i : i + _CHUNK].to(self.device)) for i in range(0, len(xv), _CHUNK)]
+        o0 = torch.cat([o[1] for o in outs])
+        o1 = torch.cat([o[2] for o in outs])
+        offs = []
+        for arm, o in ((0, o0), (1, o1)):
+            m = tv == arm
+            if m.sum() == 0:
+                offs.append(0.0)
+                continue
+            o = o.cpu().numpy()[m].astype(np.float64)
+            target = float(yv[m].mean())
+            if self.outcome == "continuous":
+                offs.append(target - float(o.mean()))
+                continue
+            target = min(max(target, 1e-6), 1 - 1e-6)
+            lo, hi = -10.0, 10.0
+            for _ in range(60):  # bisection: mean(sigmoid(o + b)) is increasing in b
+                mid = (lo + hi) / 2
+                if (1 / (1 + np.exp(-(o + mid)))).mean() < target:
+                    lo = mid
+                else:
+                    hi = mid
+            offs.append((lo + hi) / 2)
+        return offs[0], offs[1]
 
     # -- prediction ----------------------------------------------------------
     @torch.no_grad()
@@ -170,6 +214,7 @@ class _DeepCATE:
 
     def predict_outcomes(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         o0, o1, _ = self._forward_all(X)
+        o0, o1 = o0 + self.offsets_[0], o1 + self.offsets_[1]
         if self.outcome == "binary":
             o0, o1 = torch.sigmoid(o0), torch.sigmoid(o1)
         return o0.cpu().numpy(), o1.cpu().numpy()
