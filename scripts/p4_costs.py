@@ -22,7 +22,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import seaborn as sns  # noqa: E402
 
-COSTS = [0.0, 0.002, 0.005, 0.0075, 0.01, 0.0125, 0.015, 0.02, 0.03]
+# costs as multiples of the measured average effect, so visit and conversion are comparable
+COST_MULTIPLES = [0.0, 0.2, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
 SHOW = ["T-learner", "X-learner", "TARNet", "TARNet(nocal)", "CFRNet(a=0.1)", "Dragonnet"]
 N_BOOT = 200
 
@@ -46,14 +47,17 @@ def main() -> None:
             a1, a0 = c1, c0
         return float(np.mean(a1 * treat + a0 * (1 - treat)) - cost * treat.mean())
 
+    ate = float(y[t].mean() - y[~t].mean())
     rows = []
-    for cost in COSTS:
+    for mult in COST_MULTIPLES:
+        cost = mult * ate
         ones, zeros = np.ones(n), np.zeros(n)
         base = max(net(ones, cost), net(zeros, cost))
         base_b = [max(net(ones, cost, i), net(zeros, cost, i)) for i in boots]
         rows.append(
             {
                 "cost": cost,
+                "cost_x_ate": mult,
                 "model": "best blanket",
                 "share": float(net(ones, cost) > net(zeros, cost)),
                 "gain": 0.0,
@@ -69,6 +73,7 @@ def main() -> None:
             rows.append(
                 {
                     "cost": cost,
+                    "cost_x_ate": mult,
                     "model": m,
                     "share": float(treat.mean()),
                     "gain": g,
@@ -79,7 +84,7 @@ def main() -> None:
             if m in SHOW:
                 star = "*" if lo > 0 else ("-" if hi < 0 else "")
                 print(
-                    f"c={cost:<7} {m:15s} share={treat.mean():.3f} gain={g:+.5f} [{lo:+.5f},{hi:+.5f}] {star}"
+                    f"c={mult:<4}x {m:15s} share={treat.mean():.3f} gain={g:+.5f} [{lo:+.5f},{hi:+.5f}]{star}"
                 )
 
     out = Path("outputs")
@@ -89,11 +94,11 @@ def main() -> None:
     fig, ax = plt.subplots(figsize=(7, 4.5))
     for m in SHOW:
         r = [x for x in rows if x["model"] == m]
-        ax.plot([x["cost"] for x in r], [x["gain"] for x in r], marker="o", ms=3, label=m)
-        ax.fill_between([x["cost"] for x in r], [x["lo"] for x in r], [x["hi"] for x in r], alpha=0.12)
+        ax.plot([x["cost_x_ate"] for x in r], [x["gain"] for x in r], marker="o", ms=3, label=m)
+        ax.fill_between([x["cost_x_ate"] for x in r], [x["lo"] for x in r], [x["hi"] for x in r], alpha=0.12)
     ax.axhline(0, color="k", lw=1, ls="--", label="best blanket policy")
     ax.set(
-        xlabel="cost of treating one user (in visits)",
+        xlabel="cost of treating one user (multiples of the average effect)",
         ylabel="net gain over best blanket policy",
         title="When does targeting pay? (real Criteo, 95% CI)",
     )

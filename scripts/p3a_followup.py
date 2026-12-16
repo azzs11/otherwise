@@ -37,41 +37,44 @@ def main() -> None:
     zoo = model_zoo()
 
     # 1. semi-synthetic sample-size sensitivity
-    rng = set_seed(cfg.seed)
-    d = make_semisynthetic(real.X, "heterogeneous", rng=rng)
-    train, test = train_test_split_uplift(d, cfg.test_fraction, rng)
-    p = float(train.t.mean())
-    preds = {}
-    for name, make in zoo.items():
-        preds[name] = make(cfg.seed).fit(train.X, train.t, train.y).predict_cate(test.X)
-        print("semi fitted", name, flush=True)
-    names = list(preds)
     sens = []
-    sub_rng = np.random.default_rng(cfg.seed)
-    for n in TEST_SIZES:
-        for rep in range(N_SUB):
-            idx = sub_rng.choice(len(test), size=min(n, len(test)), replace=False)
-            t, y, tau = test.t[idx], test.y[idx], test.tau[idx]
-            truth = -np.array([pehe(preds[k][idx], tau) for k in names])
-            q = np.array([qini_coefficient(preds[k][idx], t, y, np.random.default_rng(rep)) for k in names])
-            r = -np.array([tau_risk(preds[k][idx], t, y, p) for k in names])
-            sens.append(
-                {
-                    "n_test": len(idx),
-                    "rep": rep,
-                    "qini_kendall": float(kendalltau(q, truth).statistic),
-                    "tau_risk_kendall": float(kendalltau(r, truth).statistic),
-                }
+    if cfg.outcome == "visit":  # the simulation does not depend on the outcome: run it once
+        rng = set_seed(cfg.seed)
+        d = make_semisynthetic(real.X, "heterogeneous", rng=rng)
+        train, test = train_test_split_uplift(d, cfg.test_fraction, rng)
+        p = float(train.t.mean())
+        preds = {}
+        for name, make in zoo.items():
+            preds[name] = make(cfg.seed).fit(train.X, train.t, train.y).predict_cate(test.X)
+            print("semi fitted", name, flush=True)
+        names = list(preds)
+        sub_rng = np.random.default_rng(cfg.seed)
+        for n in TEST_SIZES:
+            for rep in range(N_SUB):
+                idx = sub_rng.choice(len(test), size=min(n, len(test)), replace=False)
+                t, y, tau = test.t[idx], test.y[idx], test.tau[idx]
+                truth = -np.array([pehe(preds[k][idx], tau) for k in names])
+                q = np.array(
+                    [qini_coefficient(preds[k][idx], t, y, np.random.default_rng(rep)) for k in names]
+                )
+                r = -np.array([tau_risk(preds[k][idx], t, y, p) for k in names])
+                sens.append(
+                    {
+                        "n_test": len(idx),
+                        "rep": rep,
+                        "qini_kendall": float(kendalltau(q, truth).statistic),
+                        "tau_risk_kendall": float(kendalltau(r, truth).statistic),
+                    }
+                )
+            last = [s for s in sens if s["n_test"] == min(n, len(test))]
+            print(
+                n,
+                "qini",
+                np.mean([s["qini_kendall"] for s in last]).round(3),
+                "tau_risk",
+                np.mean([s["tau_risk_kendall"] for s in last]).round(3),
+                flush=True,
             )
-        last = [s for s in sens if s["n_test"] == min(n, len(test))]
-        print(
-            n,
-            "qini",
-            np.mean([s["qini_kendall"] for s in last]).round(3),
-            "tau_risk",
-            np.mean([s["tau_risk_kendall"] for s in last]).round(3),
-            flush=True,
-        )
 
     # 2. real Criteo bootstrap CIs
     rng = set_seed(cfg.seed)
