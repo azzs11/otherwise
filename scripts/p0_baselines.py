@@ -16,6 +16,7 @@ from counterfact.data import train_test_split_uplift
 from counterfact.data.criteo import load_criteo
 from counterfact.metrics import auuc, policy_value, qini_coefficient
 from counterfact.models import MetaLearner, TARNet
+from counterfact.provenance import provenance
 from counterfact.seed import set_seed
 
 
@@ -56,7 +57,7 @@ def main() -> None:
     }
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
     out = cfg.out_dir / f"p0_{cfg.outcome}_n{len(data)}_seed{cfg.seed}.json"
-    out.write_text(json.dumps({"config": cfg.model_dump(mode="json"), "results": results}, indent=2))
+    out.write_text(json.dumps({"provenance": provenance(cfg), "results": results}, indent=2))
     print("wrote", out)
 
 

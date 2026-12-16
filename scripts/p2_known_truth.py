@@ -12,7 +12,6 @@ For each planted-effect scenario and each model, over several seeds:
 from __future__ import annotations
 
 import json
-import os
 import time
 
 import numpy as np
@@ -24,9 +23,9 @@ from counterfact.data.criteo import load_criteo
 from counterfact.data.semisynthetic import SCENARIOS, make_semisynthetic
 from counterfact.metrics import pehe, qini_coefficient
 from counterfact.models import CFRNet, Dragonnet, MetaLearner, TARNet
+from counterfact.provenance import provenance
 from counterfact.seed import set_seed
 
-SEEDS = [int(s) for s in os.environ.get("CF_SEEDS", "0,1,2").split(",")]
 MODELS = {
     "T-learner": lambda s: MetaLearner("t", seed=s),
     "X-learner": lambda s: MetaLearner("x", seed=s),
@@ -41,7 +40,7 @@ def main() -> None:
     X = load_criteo(cfg.data_path, cfg.outcome, cfg.sample_size, cfg.seed).X
     rows = []
     for scenario in SCENARIOS:
-        for seed in SEEDS:
+        for seed in cfg.seeds:
             rng = set_seed(seed)
             d = make_semisynthetic(X, scenario, rng=rng)
             train, test = train_test_split_uplift(d, cfg.test_fraction, rng)
@@ -80,9 +79,7 @@ def main() -> None:
 
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
     out = cfg.out_dir / f"p2_known_truth_n{len(X)}.json"
-    out.write_text(
-        json.dumps({"config": cfg.model_dump(mode="json"), "seeds": SEEDS, "rows": rows}, indent=2)
-    )
+    out.write_text(json.dumps({"provenance": provenance(cfg), "rows": rows}, indent=2))
     print("wrote", out)
 
 

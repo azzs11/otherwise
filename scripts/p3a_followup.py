@@ -21,6 +21,7 @@ from counterfact.data import train_test_split_uplift
 from counterfact.data.criteo import load_criteo
 from counterfact.data.semisynthetic import make_semisynthetic
 from counterfact.metrics import pehe, qini_coefficient
+from counterfact.provenance import provenance
 from counterfact.seed import set_seed
 from counterfact.validation import paired_bootstrap, tau_risk
 from counterfact.zoo import model_zoo
@@ -95,7 +96,11 @@ def main() -> None:
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(cfg.out_dir / "p3a_real_preds.npz", t=test.t, y=test.y, **rpreds)
     out = cfg.out_dir / f"p3a_followup_n{len(real)}.json"
-    out.write_text(json.dumps({"sensitivity": sens, "real_ci": cis, "n_boot": N_BOOT}, indent=2))
+    out.write_text(
+        json.dumps(
+            {"provenance": provenance(cfg), "sensitivity": sens, "real_ci": cis, "n_boot": N_BOOT}, indent=2
+        )
+    )
     print("wrote", out)
 
 

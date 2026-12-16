@@ -10,7 +10,6 @@ three rules (threshold, budget, conservative). Writes JSON results and figures t
 from __future__ import annotations
 
 import json
-import os
 import time
 
 import numpy as np
@@ -21,15 +20,15 @@ from counterfact.data.criteo import load_criteo
 from counterfact.metrics import auuc, qini_coefficient, qini_curve
 from counterfact.models import CATEEnsemble, CFRNet, Dragonnet, MetaLearner, TARNet
 from counterfact.policy import budget_curve, decide
+from counterfact.provenance import provenance
 from counterfact.seed import set_seed
 from counterfact.viz import plot_budget, plot_qini
-
-N_MEMBERS = int(os.environ.get("CF_MEMBERS", "5"))
 
 
 def main() -> None:
     cfg = RunConfig()
     rng = set_seed(cfg.seed)
+    N_MEMBERS = cfg.members
     data = load_criteo(cfg.data_path, cfg.outcome, cfg.sample_size, cfg.seed)
     train, test = train_test_split_uplift(data, cfg.test_fraction, rng)
     p = float(train.t.mean())
@@ -82,9 +81,7 @@ def main() -> None:
 
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
     (cfg.out_dir / f"p1_{tag}.json").write_text(
-        json.dumps(
-            {"config": cfg.model_dump(mode="json"), "members": N_MEMBERS, "results": results}, indent=2
-        )
+        json.dumps({"provenance": provenance(cfg), "results": results}, indent=2)
     )
     plot_qini(
         qinis,

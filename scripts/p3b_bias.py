@@ -14,7 +14,6 @@ The question is whether the biased-test metric still ranks the models the way th
 from __future__ import annotations
 
 import json
-import os
 
 import numpy as np
 from scipy.stats import kendalltau
@@ -26,9 +25,9 @@ from counterfact.data.criteo import load_criteo
 from counterfact.data.semisynthetic import make_semisynthetic
 from counterfact.metrics import auuc, pehe, qini_coefficient
 from counterfact.models import CFRNet, Dragonnet, MetaLearner, TARNet
+from counterfact.provenance import provenance
 from counterfact.seed import set_seed
 
-SEEDS = [int(s) for s in os.environ.get("CF_SEEDS", "0,1").split(",")]
 STRENGTHS = {
     "selection": [0.0, 0.5, 1.0, 2.0, 3.0],
     "hidden_selection": [0.0, 0.5, 1.0, 2.0, 3.0],
@@ -48,7 +47,7 @@ def main() -> None:
     cfg = RunConfig()
     X = load_criteo(cfg.data_path, cfg.outcome, cfg.sample_size, cfg.seed).X
     rows, ranks = [], []
-    for seed in SEEDS:
+    for seed in cfg.seeds:
         rng = set_seed(seed)
         d = make_semisynthetic(X, "heterogeneous", rng=rng)
         train, test = train_test_split_uplift(d, cfg.test_fraction, rng)
@@ -104,9 +103,11 @@ def main() -> None:
                     )
 
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
-    out = cfg.out_dir / f"p3b_bias_n{len(X)}_s{'-'.join(map(str, SEEDS))}.json"
+    out = cfg.out_dir / f"p3b_bias_n{len(X)}_s{'-'.join(map(str, cfg.seeds))}.json"
     out.write_text(
-        json.dumps({"seeds": SEEDS, "strengths": STRENGTHS, "rows": rows, "ranks": ranks}, indent=2)
+        json.dumps(
+            {"provenance": provenance(cfg), "strengths": STRENGTHS, "rows": rows, "ranks": ranks}, indent=2
+        )
     )
     print("wrote", out)
 

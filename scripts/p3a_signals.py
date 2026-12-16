@@ -15,7 +15,6 @@ Then compute the same signals on REAL Criteo, where only the observable side exi
 from __future__ import annotations
 
 import json
-import os
 
 import numpy as np
 from scipy.stats import kendalltau, spearmanr
@@ -25,12 +24,11 @@ from counterfact.data import train_test_split_uplift
 from counterfact.data.criteo import load_criteo
 from counterfact.data.semisynthetic import make_semisynthetic
 from counterfact.metrics import auuc, pehe, qini_coefficient
+from counterfact.provenance import provenance
 from counterfact.seed import set_seed
 from counterfact.validation import blp, gates, tau_risk
 from counterfact.zoo import model_zoo
 
-SEEDS = [int(s) for s in os.environ.get("CF_SEEDS", "0,1,2").split(",")]
-SCENARIOS = os.environ.get("CF_SCENARIOS", "heterogeneous,sparse").split(",")
 # sign: +1 if larger is better, -1 if smaller is better
 SIGNALS = {
     "qini": +1,
@@ -74,8 +72,8 @@ def main() -> None:
     X_real = load_criteo(cfg.data_path, cfg.outcome, cfg.sample_size, cfg.seed)
     zoo = model_zoo()
     semi, agree = [], []
-    for scenario in SCENARIOS:
-        for seed in SEEDS:
+    for scenario in cfg.scenarios:
+        for seed in cfg.seeds:
             rng = set_seed(seed)
             d = make_semisynthetic(X_real.X, scenario, rng=rng)
             train, test = train_test_split_uplift(d, cfg.test_fraction, rng)
@@ -114,7 +112,9 @@ def main() -> None:
 
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
     out = cfg.out_dir / f"p3a_signals_n{len(X_real)}.json"
-    out.write_text(json.dumps({"seeds": SEEDS, "semi": semi, "agreement": agree, "real": real}, indent=2))
+    out.write_text(
+        json.dumps({"provenance": provenance(cfg), "semi": semi, "agreement": agree, "real": real}, indent=2)
+    )
     print("wrote", out)
 
 
