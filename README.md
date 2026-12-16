@@ -24,16 +24,24 @@ data carries structural bias.
    τ ≈ 0.19, and picking by Qini gives a model 75% worse than the best. The IPW tau-risk reaches
    τ ≈ 0.70 with 6.5% regret. Part of the gap is sample size: Qini needs ~10x the data to match tau-risk.
    On real Criteo, Qini can't separate 9 of 11 models from TARNet at 95% confidence; tau-risk separates 7.
-4. **Under structural bias, Qini can rank models backwards.** With selection bias or spillover injected
-   into the logs, Qini on the biased data can rank models in the reverse order of their true error.
-   Outcome-dependent missingness inflates Qini for every model.
+4. **Under structural bias, Qini stops tracking the truth.** With selection bias, a hidden confounder,
+   outcome-dependent missingness or spillover injected into the logs, Qini's agreement with the true
+   model ranking falls from τ ≈ 0.5 on clean data to around zero or below at strong bias (mean −0.24 at
+   the strongest hidden confounding; 5 seeds). At that point it is no better than picking a model at random.
+   Outcome-dependent missingness also inflates Qini for every model.
 5. **Targeting pays once treatment has a cost.** With no cost, treating everyone wins (the ad rarely
    hurts). Once treating costs at least ~0.005 visits per user, the TARNet policy beats the best blanket
    policy, with a 95% bootstrap interval above zero, peaking at about +0.009 visits per user (~19% of
    the base rate).
 
+6. **Representation balancing is not what makes a model robust.** Under observed selection, CFRNet's
+   (MMD-balanced) error grows about 4x (PEHE 0.013 → 0.054), while TARNet and Dragonnet only about double
+   (0.009 → 0.018–0.019). With a hidden confounder, Dragonnet's propensity head helps up to strong bias.
+   No model survives strong outcome-dependent missingness.
+
 Negative and mixed results are reported as they came. For example, MMD balancing (CFRNet) gives no
-advantage in a randomised trial, where there is no imbalance to fix.
+advantage in a randomised trial, where there is no imbalance to fix, and on real data the uncalibrated
+TARNet scores slightly better on tau-risk than the calibrated one, the opposite of the simulated result.
 
 ![Qini curves on real Criteo](docs/figures/p1_qini.png)
 ![Signal agreement with truth](docs/figures/p3a_signal_agreement.png)
