@@ -32,8 +32,12 @@ def make_semisynthetic(
     base_rate: float = 0.05,
     p: float = 0.85,
     rng: np.random.Generator | None = None,
+    latent: np.ndarray | None = None,
 ) -> UpliftData:
     """Simulate outcomes on real covariates ``X`` with a planted effect.
+
+    ``latent`` (optional) is an unobserved factor that shifts every unit's baseline outcome; it is
+    not part of the returned X, so no model can see it (used to build truly hidden confounding).
 
     Scenarios: ``heterogeneous`` (smooth, sign-changing), ``constant`` (same logit shift for
     everyone), ``none`` (placebo: tau = 0), ``sparse`` (only ~15% of units respond),
@@ -46,6 +50,8 @@ def make_semisynthetic(
     # Most Criteo columns are near-constant (few distinct values, median == p99), so the
     # generating functions use only columns with real spread: f0, f2, f7, f9, f10.
     f = 0.8 * np.tanh(Z[:, 0]) + 0.5 * np.tanh(Z[:, 2]) * np.tanh(Z[:, 9]) - 0.3 * np.abs(np.tanh(Z[:, 7]))
+    if latent is not None:
+        f = f + 0.8 * np.tanh(np.asarray(latent, dtype=np.float64))
     if scenario == "heterogeneous":
         g = 0.9 * np.tanh(Z[:, 2]) + 0.6 * np.tanh(Z[:, 10]) + 0.2
     elif scenario == "realistic":

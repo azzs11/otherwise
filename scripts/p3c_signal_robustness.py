@@ -9,8 +9,11 @@ Design (a cleaner version of P3b):
 - Score every model with each observable signal on the corrupted logs and measure how well the
   signal's ranking agrees with the truth (Kendall tau) and the regret of the model it picks.
 - Signals: Qini, AUUC, IPW tau-risk with constant p (randomisation assumed), IPW tau-risk with an
-  estimated propensity, DR tau-risk and R-loss (both with cross-fitted nuisance models). Under
-  "hidden" selection, the nuisance models cannot see the driving feature.
+  estimated propensity, DR tau-risk and R-loss (both with cross-fitted nuisance models).
+- Two kinds of unobserved confounding: "hidden_selection" drops the driving feature f0, which the
+  other features recover with R^2 ~ 0.92 (a proxy-recoverable confounder); "latent_confounder"
+  uses a factor U that is independent of every feature, shifts the outcome and drives selection,
+  and that nothing can observe.
 
     CF_SAMPLE_SIZE=200000 CF_SEEDS=0,1,2,3 uv run python scripts/p3c_signal_robustness.py
 """
@@ -22,9 +25,9 @@ import json
 import numpy as np
 from scipy.stats import kendalltau
 
-from counterfact.bias import inject
+from counterfact.bias import inject, selection
 from counterfact.config import RunConfig
-from counterfact.data import train_test_split_uplift
+from counterfact.data import UpliftData, train_test_split_uplift
 from counterfact.data.criteo import load_criteo
 from counterfact.data.semisynthetic import make_semisynthetic
 from counterfact.metrics import auuc, pehe, qini_coefficient
@@ -43,6 +46,7 @@ SETUPS = [  # (name, scenario, base_rate, strength)
 STRENGTHS = {
     "selection": [0.0, 1.0, 2.0, 3.0],
     "hidden_selection": [0.0, 1.0, 2.0, 3.0],
+    "latent_confounder": [0.0, 1.0, 2.0, 3.0],
     "outcome_missingness": [0.0, 0.25, 0.5, 1.0],
     "spillover": [0.0, 0.33, 0.67, 1.0],
 }
@@ -58,11 +62,14 @@ def main() -> None:
     for setup, scenario, base_rate, strength in SETUPS:
         for seed in cfg.seeds:
             rng = set_seed(seed)
-            d = make_semisynthetic(X, scenario, strength=strength, base_rate=base_rate, rng=rng)
+            u = np.random.default_rng(10_000 + seed).normal(size=len(X))  # unobserved factor
+            d = make_semisynthetic(X, scenario, strength=strength, base_rate=base_rate, rng=rng, latent=u)
+            d = UpliftData(np.column_stack([d.X, u]).astype(np.float32), d.t, d.y, d.tau)  # U = last col
             train, test = train_test_split_uplift(d, cfg.test_fraction, rng)
+            nx = X.shape[1]  # models and nuisance only ever see the first nx columns
             p = float(train.t.mean())
             preds = {
-                name: make(seed).fit(train.X, train.t, train.y).predict_cate(test.X)
+                name: make(seed).fit(train.X[:, :nx], train.t, train.y).predict_cate(test.X[:, :nx])
                 for name, make in zoo.items()
             }
             names = list(preds)
@@ -70,9 +77,14 @@ def main() -> None:
             print(f"{setup} seed={seed} fitted; best={names[int(np.argmin(truth))]}", flush=True)
             for kind, levels in STRENGTHS.items():
                 for s in levels:
-                    b = inject(kind, test, s, p, rng=np.random.default_rng(seed + 7))
+                    rng_b = np.random.default_rng(seed + 7)
+                    if kind == "latent_confounder":
+                        b = selection(test, s, p, driver=nx, drop_driver=True, rng=rng_b)
+                    else:
+                        b = inject(kind, test, s, p, rng=rng_b)
                     bt, by, idx = b.data.t, b.data.y, b.kept
-                    Xn = np.delete(test.X[idx], 0, axis=1) if kind == "hidden_selection" else test.X[idx]
+                    Xo = test.X[idx][:, :nx]
+                    Xn = np.delete(Xo, 0, axis=1) if kind == "hidden_selection" else Xo
                     nu = fit_nuisance(Xn, bt, by, seed=seed)
                     pb = float(bt.mean())
                     scores = {sig: [] for sig in SIGNALS}
