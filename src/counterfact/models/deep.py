@@ -166,27 +166,42 @@ class _DeepCATE:
             self.net.load_state_dict(best_state)
         self.offsets_ = (0.0, 0.0)
         if self.calibrate_heads:
-            # target = each arm's mean over ALL fitting data: the 10% val split alone is too
-            # small (control base-rate SE ~0.004 at n=3k), and its noise swamps the fix
-            self.offsets_ = self._fit_offsets(x, tt.numpy(), yy.numpy())
+            in_train = np.zeros(len(x), dtype=bool)
+            in_train[tr.numpy()] = True
+            self.offsets_ = self._fit_offsets(x, tt.numpy(), yy.numpy(), in_train)
         return self
 
     @torch.no_grad()
-    def _fit_offsets(self, xv, tv, yv) -> tuple[float, float]:
-        """Per-arm intercept shift so each head's mean prediction matches its arm's observed mean
-        on held-out data (a one-parameter Platt-style recalibration per head)."""
+    def _fit_offsets(self, xv, tv, yv, in_train) -> tuple[float, float]:
+        """Per-arm intercept shift (a one-parameter Platt-style recalibration per head).
+
+        Head ``a`` is shifted so that its mean prediction over the validation split, which no part
+        of the network trained on, equals arm ``a``'s observed mean over ALL fitting data. Under
+        randomisation every arm has the same covariate distribution, so that mean is the right
+        target for any set of units. The target uses every label (low noise); only the units the
+        predictions are averaged over must be unseen.
+
+        Two tempting versions are biased, both seen on real Criteo:
+        - the head's own training units: an overfit head sits too close to its own labels in
+          sample (control head 0.0391 on its own units vs 0.0405 elsewhere), shrinking every deep
+          model's effect estimate by ~18%;
+        - the other arm's units: the shared representation trained on them through the other
+          head's loss, so they are not unseen either (treated head off by ~0.001).
+        Falls back to the other arm's units when there is no validation split.
+        """
         self.net.eval()
         outs = [self.net(xv[i : i + _CHUNK].to(self.device)) for i in range(0, len(xv), _CHUNK)]
         o0 = torch.cat([o[1] for o in outs])
         o1 = torch.cat([o[2] for o in outs])
         offs = []
         for arm, o in ((0, o0), (1, o1)):
-            m = tv == arm
-            if m.sum() == 0:
+            arm_units = tv == arm
+            unseen = ~in_train if (~in_train).any() else ~arm_units
+            if arm_units.sum() == 0 or unseen.sum() == 0:
                 offs.append(0.0)
                 continue
-            o = o.cpu().numpy()[m].astype(np.float64)
-            target = float(yv[m].mean())
+            o = o.cpu().numpy()[unseen].astype(np.float64)
+            target = float(yv[arm_units].mean())
             if self.outcome == "continuous":
                 offs.append(target - float(o.mean()))
                 continue

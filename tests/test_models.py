@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -87,5 +89,24 @@ def test_head_recalibration_matches_arm_means(cls):
     y = (rng.random(20_000) < 0.05 + 0.02 * t).astype(np.float32)
     m = cls(epochs=3).fit(X, t, y)
     p0, p1 = m.predict_outcomes(X)
-    assert p0[t == 0].mean() == pytest.approx(y[t == 0].mean(), abs=2e-3)
-    assert p1[t == 1].mean() == pytest.approx(y[t == 1].mean(), abs=2e-3)
+    # under randomisation each head's mean over the WHOLE population should match its arm's mean
+    assert p0.mean() == pytest.approx(y[t == 0].mean(), abs=3e-3)
+    assert p1.mean() == pytest.approx(y[t == 1].mean(), abs=3e-3)
+
+
+CRITEO = Path("data/raw/criteo-research-uplift-v2.1.csv.gz")
+
+
+@pytest.mark.skipif(not CRITEO.exists(), reason="needs the Criteo dataset (make data)")
+def test_recalibration_is_not_fooled_by_an_overfit_head_on_real_data():
+    """Regression: calibrating each head on its own training units hid an overfit control head
+    on real Criteo (0.0391 on its own units vs 0.0405 elsewhere) and shrank the ATE by ~18%.
+    The population-mean effect must match the difference in means of the fitting data."""
+    from counterfact.data.criteo import load_criteo
+
+    d = load_criteo(CRITEO, sample_size=300_000, seed=0)
+    tr, te = train_test_split_uplift(d, 0.3, np.random.default_rng(0))
+    m = TARNet(seed=0).fit(tr.X, tr.t, tr.y)
+    p0, p1 = m.predict_outcomes(te.X)  # new users: what the model is used for
+    assert p0.mean() == pytest.approx(tr.y[tr.t == 0].mean(), abs=6e-4)
+    assert p1.mean() == pytest.approx(tr.y[tr.t == 1].mean(), abs=6e-4)

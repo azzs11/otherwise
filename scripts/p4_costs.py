@@ -83,7 +83,8 @@ def main() -> None:
                 )
 
     out = Path("outputs")
-    (out / "p4_costs.json").write_text(json.dumps(rows, indent=2))
+    tag = Path(sys.argv[1]).stem.replace("p3a_real_preds_", "") or "visit"
+    (out / f"p4_costs_{tag}.json").write_text(json.dumps(rows, indent=2))
     sns.set_theme(style="whitegrid")
     fig, ax = plt.subplots(figsize=(7, 4.5))
     for m in SHOW:
@@ -99,8 +100,8 @@ def main() -> None:
     ax.legend(frameon=False, fontsize=8)
     fig.tight_layout()
     (out / "figures").mkdir(parents=True, exist_ok=True)
-    fig.savefig(out / "figures" / "p4_costs.png", dpi=150)
-    print("wrote outputs/p4_costs.json, outputs/figures/p4_costs.png")
+    fig.savefig(out / "figures" / f"p4_costs_{tag}.png", dpi=150)
+    print(f"wrote outputs/p4_costs_{tag}.json and its figure")
 
 
 if __name__ == "__main__":

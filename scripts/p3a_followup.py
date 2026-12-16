@@ -94,8 +94,8 @@ def main() -> None:
             print(f"{sig:9s} {k:20s} {pt:+.6f} [{lo:+.6f}, {hi:+.6f}]", "*" if lo > 0 or hi < 0 else "")
 
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(cfg.out_dir / "p3a_real_preds.npz", t=test.t, y=test.y, **rpreds)
-    out = cfg.out_dir / f"p3a_followup_n{len(real)}.json"
+    np.savez_compressed(cfg.out_dir / f"p3a_real_preds_{cfg.outcome}.npz", t=test.t, y=test.y, **rpreds)
+    out = cfg.out_dir / f"p3a_followup_{cfg.outcome}_n{len(real)}.json"
     out.write_text(
         json.dumps(
             {"provenance": provenance(cfg), "sensitivity": sens, "real_ci": cis, "n_boot": N_BOOT}, indent=2

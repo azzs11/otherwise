@@ -2,9 +2,9 @@
 # 16 GB laptop CPU); `make quick` runs the whole pipeline on small samples in minutes.
 PY := uv run python
 
-.PHONY: all quick data test p0 p1 p2 p3 report clean
+.PHONY: all quick data test p0 p1 p2 p3 conversion report clean
 
-all: data test p0 p1 p2 p3 report
+all: data test p0 p1 p2 p3 conversion report
 
 data:
 	$(PY) scripts/download_data.py
@@ -25,8 +25,14 @@ p2: data
 p3: data
 	CF_SAMPLE_SIZE=300000 $(PY) scripts/p3a_signals.py
 	CF_SAMPLE_SIZE=1000000 $(PY) scripts/p3a_followup.py
+	CF_SAMPLE_SIZE=200000 CF_SEEDS=0,1,2,3 $(PY) scripts/p3c_signal_robustness.py
+	$(PY) scripts/p4_costs.py outputs/p3a_real_preds_visit.npz
 	CF_SAMPLE_SIZE=200000 CF_SEEDS=0,1 $(PY) scripts/p3b_bias.py
 	CF_SAMPLE_SIZE=200000 CF_SEEDS=2,3,4 $(PY) scripts/p3b_bias.py
+
+conversion: data
+	CF_OUTCOME=conversion CF_SAMPLE_SIZE=3000000 CF_NSUB=1 $(PY) scripts/p3a_followup.py
+	$(PY) scripts/p4_costs.py outputs/p3a_real_preds_conversion.npz
 
 report:
 	$(PY) scripts/p3_report.py outputs/p3a_signals_n300000.json outputs/p3b_bias_n200000_s*.json
