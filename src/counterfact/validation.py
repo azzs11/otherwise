@@ -107,3 +107,25 @@ def stability(member_preds: np.ndarray, top_fraction: float = 0.2) -> Stability:
             rho.append(spearmanr(m[i], m[j]).statistic)
             jac.append(len(tops[i] & tops[j]) / len(tops[i] | tops[j]))
     return Stability(float(np.mean(rho)), float(np.mean(jac)))
+
+
+def paired_bootstrap(
+    signal, preds: dict[str, np.ndarray], t, y, reference: str, n_boot: int = 200, rng=None
+) -> dict[str, tuple[float, float, float]]:
+    """Paired bootstrap of ``signal(pred, t, y) - signal(preds[reference], t, y)`` per model.
+
+    Resamples units once per replicate and evaluates every model on the same resample, so the
+    model-to-model noise cancels. Returns {model: (point, lo95, hi95)}.
+    """
+    rng = rng or np.random.default_rng(0)
+    t = np.asarray(t)
+    y = np.asarray(y)
+    n = len(t)
+    point = {k: signal(v, t, y) - signal(preds[reference], t, y) for k, v in preds.items()}
+    draws: dict[str, list[float]] = {k: [] for k in preds}
+    for _ in range(n_boot):
+        idx = rng.integers(0, n, n)
+        ref = signal(preds[reference][idx], t[idx], y[idx])
+        for k, v in preds.items():
+            draws[k].append(signal(v[idx], t[idx], y[idx]) - ref)
+    return {k: (float(point[k]), *map(float, np.percentile(draws[k], [2.5, 97.5]))) for k in preds}

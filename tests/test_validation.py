@@ -50,3 +50,17 @@ def test_stability_identical_vs_independent():
     assert stability(np.stack([a, a])).spearman == pytest.approx(1.0)
     s = stability(rng.normal(size=(3, 1000)))
     assert abs(s.spearman) < 0.1 and s.topk_overlap < 0.2
+
+
+def test_paired_bootstrap_separates_good_from_bad(rct):
+    from counterfact.validation import paired_bootstrap
+
+    _, t, y, tau = rct
+    n = 40_000
+    t, y, tau = t[:n], y[:n], tau[:n]
+    bad = tau + 0.3 * np.random.default_rng(3).normal(size=n)
+    res = paired_bootstrap(
+        lambda s, tt, yy: tau_risk(s, tt, yy, 0.85), {"good": tau, "bad": bad}, t, y, "good", 50
+    )
+    assert res["good"] == (0.0, 0.0, 0.0)
+    assert res["bad"][1] > 0  # whole CI above zero: bad is significantly worse
