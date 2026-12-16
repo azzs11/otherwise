@@ -36,6 +36,7 @@ conversion: data
 
 report:
 	$(PY) scripts/p3_report.py outputs/p3a_signals_n300000.json outputs/p3b_bias_n200000_s*.json
+	$(PY) scripts/p3c_report.py outputs/p3c_signal_robustness_n200000_s0-1-2-3.json
 
 quick: data
 	CF_OUT_DIR=outputs/quick CF_SAMPLE_SIZE=20000 $(PY) scripts/p0_baselines.py
