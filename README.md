@@ -57,6 +57,13 @@ it survive the structural biases real logs carry?** The field's default answer i
    targeting policy. Once treating costs at least 0.5x the average effect, the TARNet policy beats the
    best blanket policy with a 95% interval above zero (+0.0057 visits per user at 1x the effect).
 
+9. **Representation balancing is not what makes a model robust.** When the *training* data carries
+   the bias (5 models, 5 seeds), CFRNet's MMD balancing does worst under observed selection: its
+   error grows about 4x (PEHE 0.013 → 0.053 at the strongest bias), while TARNet and Dragonnet only
+   about double (0.009 → 0.017–0.019). Under a strong hidden confounder, the simpler X-learner degrades
+   least (0.025 vs 0.034–0.040 for the deep models). Strong outcome-dependent missingness defeats every
+   model alike (PEHE ≈ 0.08).
+
 Negative and mixed results are reported as they came, including two bugs in my own code. The deep
 models' output heads are recalibrated after training. The first version calibrated on the heads'
 own training rows; the second assumed perfect randomisation and pulled every effect up to the
@@ -66,6 +73,7 @@ versions.
 
 ![Which signal survives bias](docs/figures/p3c_signal_robustness.png)
 ![Qini curves on real Criteo](docs/figures/p1_qini.png)
+![Model error under bias in the training data](docs/figures/p3b_bias_stress.png)
 ![Targeting gain vs cost](docs/figures/p4_costs_visit.png)
 
 ## Relation to prior work
