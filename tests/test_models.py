@@ -98,15 +98,34 @@ CRITEO = Path("data/raw/criteo-research-uplift-v2.1.csv.gz")
 
 
 @pytest.mark.skipif(not CRITEO.exists(), reason="needs the Criteo dataset (make data)")
-def test_recalibration_is_not_fooled_by_an_overfit_head_on_real_data():
-    """Regression: calibrating each head on its own training units hid an overfit control head
-    on real Criteo (0.0391 on its own units vs 0.0405 elsewhere) and shrank the ATE by ~18%.
-    The population-mean effect must match the difference in means of the fitting data."""
+def test_recalibration_matches_each_arm_on_held_out_real_data():
+    """Criteo is not perfectly randomised (treatment AUC ~0.51 from the features; control users
+    have a lower baseline), so each head must match its own arm's population, checked on units
+    no part of the fit saw. Two earlier versions fail this: calibrating on the head's own
+    training units (overfit, ATE shrunk) and matching the head's population mean to its arm's
+    mean (assumes perfect randomisation; control head ~0.002 too low on control units)."""
     from counterfact.data.criteo import load_criteo
 
-    d = load_criteo(CRITEO, sample_size=300_000, seed=0)
+    d = load_criteo(CRITEO, sample_size=1_000_000, seed=0)
     tr, te = train_test_split_uplift(d, 0.3, np.random.default_rng(0))
-    m = TARNet(seed=0).fit(tr.X, tr.t, tr.y)
-    p0, p1 = m.predict_outcomes(te.X)  # new users: what the model is used for
-    assert p0.mean() == pytest.approx(tr.y[tr.t == 0].mean(), abs=6e-4)
-    assert p1.mean() == pytest.approx(tr.y[tr.t == 1].mean(), abs=6e-4)
+    p0, p1 = TARNet(seed=0).fit(tr.X, tr.t, tr.y).predict_outcomes(te.X)
+    assert p0[te.t == 0].mean() == pytest.approx(tr.y[tr.t == 0].mean(), abs=1.2e-3)
+    assert p1[te.t == 1].mean() == pytest.approx(tr.y[tr.t == 1].mean(), abs=1.2e-3)
+
+
+def test_recalibration_is_unbiased_under_observed_selection():
+    """Regression: averaging each head over ALL validation units and matching it to its own arm's
+    mean is only right in an RCT. Under selection on x0 it inflated the ATE fourfold (0.21 vs 0.05)."""
+    rng = np.random.default_rng(0)
+    n = 60_000
+    X = rng.normal(size=(n, 4)).astype(np.float32)
+    t = (rng.random(n) < 1 / (1 + np.exp(-2.0 * X[:, 0]))).astype(np.float32)
+
+    def mu(x, arm):
+        return 1 / (1 + np.exp(-(-2.0 + 0.4 * arm + x[:, 0])))
+
+    y = (rng.random(n) < np.where(t == 1, mu(X, 1), mu(X, 0))).astype(np.float32)
+    Xt = rng.normal(size=(40_000, 4)).astype(np.float32)
+    h0, h1 = TARNet(seed=0, epochs=15).fit(X, t, y).predict_outcomes(Xt)
+    true_ate = float((mu(Xt, 1) - mu(Xt, 0)).mean())
+    assert (h1 - h0).mean() == pytest.approx(true_ate, abs=0.02)

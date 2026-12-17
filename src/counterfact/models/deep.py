@@ -175,41 +175,62 @@ class _DeepCATE:
     def _fit_offsets(self, xv, tv, yv, in_train) -> tuple[float, float]:
         """Per-arm intercept shift (a one-parameter Platt-style recalibration per head).
 
-        Head ``a`` is shifted so that its mean prediction over the validation split, which no part
-        of the network trained on, equals arm ``a``'s observed mean over ALL fitting data. Under
-        randomisation every arm has the same covariate distribution, so that mean is the right
-        target for any set of units. The target uses every label (low noise); only the units the
-        predictions are averaged over must be unseen.
+        Head ``a`` is shifted so that its mean prediction over arm ``a``'s covariate distribution
+        equals arm ``a``'s observed mean over ALL fitting data (every label: low noise). The mean
+        prediction is taken over the validation split, which no part of the network trained on,
+        with every unit weighted by its estimated probability of being in arm ``a`` (logistic
+        propensity on the fitting data). That reweights the whole split to arm ``a``'s population.
+        In a randomised trial the weights are almost constant, so this is the plain mean.
 
-        Two tempting versions are biased, both seen on real Criteo:
+        Tempting versions that are biased or noisy:
         - the head's own training units: an overfit head sits too close to its own labels in
-          sample (control head 0.0391 on its own units vs 0.0405 elsewhere), shrinking every deep
-          model's effect estimate by ~18%;
+          sample (real Criteo: control head 0.0391 on its own units vs 0.0405 elsewhere), shrinking
+          every deep model's effect estimate by ~18%;
+        - all validation units, unweighted: right in an RCT, but under selection arm ``a``'s mean
+          outcome is over a different population (synthetic selection test: ATE 0.21 vs 0.05 true);
+        - only arm ``a``'s validation units: unbiased but noisy for a small arm (real Criteo control
+          head off by 0.0011 from ~3k units);
         - the other arm's units: the shared representation trained on them through the other
-          head's loss, so they are not unseen either (treated head off by ~0.001).
-        Falls back to the other arm's units when there is no validation split.
+          head's loss, so they are not unseen either.
+        Falls back to the other arm's units (RCT only) when there is no validation split.
         """
         self.net.eval()
         outs = [self.net(xv[i : i + _CHUNK].to(self.device)) for i in range(0, len(xv), _CHUNK)]
         o0 = torch.cat([o[1] for o in outs])
         o1 = torch.cat([o[2] for o in outs])
+        val = ~in_train
+        e = None
+        if val.any() and 0 < tv.sum() < len(tv):
+            from sklearn.linear_model import LogisticRegression
+
+            xn = xv.cpu().numpy()
+            lr = LogisticRegression(max_iter=300).fit(xn, tv.astype(int))
+            e = np.clip(lr.predict_proba(xn[val])[:, 1], 0.01, 0.99)
         offs = []
         for arm, o in ((0, o0), (1, o1)):
             arm_units = tv == arm
-            unseen = ~in_train if (~in_train).any() else ~arm_units
-            if arm_units.sum() == 0 or unseen.sum() == 0:
+            if arm_units.sum() == 0:
                 offs.append(0.0)
                 continue
+            if e is not None:
+                unseen, w = val, (e if arm == 1 else 1 - e)
+            else:
+                unseen = ~arm_units
+                w = np.ones(int(unseen.sum()))
+            if unseen.sum() == 0:
+                offs.append(0.0)
+                continue
+            w = w / w.sum()
             o = o.cpu().numpy()[unseen].astype(np.float64)
             target = float(yv[arm_units].mean())
             if self.outcome == "continuous":
-                offs.append(target - float(o.mean()))
+                offs.append(target - float(w @ o))
                 continue
             target = min(max(target, 1e-6), 1 - 1e-6)
             lo, hi = -10.0, 10.0
-            for _ in range(60):  # bisection: mean(sigmoid(o + b)) is increasing in b
+            for _ in range(60):  # bisection: weighted mean of sigmoid(o + b) is increasing in b
                 mid = (lo + hi) / 2
-                if (1 / (1 + np.exp(-(o + mid)))).mean() < target:
+                if w @ (1 / (1 + np.exp(-(o + mid)))) < target:
                     lo = mid
                 else:
                     hi = mid

@@ -22,8 +22,9 @@ from counterfact.data.criteo import load_criteo
 from counterfact.data.semisynthetic import make_semisynthetic
 from counterfact.metrics import pehe, qini_coefficient
 from counterfact.provenance import provenance
+from counterfact.report import _paired_bootstrap_indexed, _subset
 from counterfact.seed import set_seed
-from counterfact.validation import paired_bootstrap, tau_risk
+from counterfact.validation import dr_pseudo_outcome, fit_nuisance, paired_bootstrap, tau_risk, tau_risk_dr
 from counterfact.zoo import model_zoo
 
 TEST_SIZES = [30_000, 100_000, 300_000]
@@ -92,16 +93,50 @@ def main() -> None:
             lambda s, t, y: tau_risk(s, t, y, p), rpreds, test.t, test.y, "TARNet", N_BOOT
         ),
     }
+    # Criteo is not perfectly randomised (pooled tests; treatment AUC ~0.51 from the features),
+    # so also report the doubly-robust tau-risk with cross-fitted nuisance models on the test set.
+    nu = fit_nuisance(test.X, test.t, test.y, seed=cfg.seed)
+    cis["dr_tau_risk"] = _paired_bootstrap_indexed(
+        lambda s, t, y, idx=None: tau_risk_dr(s, t, y, nu if idx is None else _subset(nu, idx)),
+        rpreds,
+        test.t,
+        test.y,
+        "TARNet",
+        N_BOOT,
+        cfg.seed,
+    )
+    g = dr_pseudo_outcome(test.t, test.y, nu)
+    ate = {
+        "dim": float(test.y[test.t == 1].mean() - test.y[test.t == 0].mean()),
+        "aipw": float(g.mean()),
+        "aipw_se": float(g.std() / np.sqrt(len(g))),
+        "mean_tau_hat": {k: float(v.mean()) for k, v in rpreds.items()},
+    }
+    print("ATE", json.dumps(ate))
     for sig, res in cis.items():
         for k, (pt, lo, hi) in res.items():
             print(f"{sig:9s} {k:20s} {pt:+.6f} [{lo:+.6f}, {hi:+.6f}]", "*" if lo > 0 or hi < 0 else "")
 
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(cfg.out_dir / f"p3a_real_preds_{cfg.outcome}.npz", t=test.t, y=test.y, **rpreds)
+    np.savez_compressed(
+        cfg.out_dir / f"p3a_real_preds_{cfg.outcome}.npz",
+        t=test.t,
+        y=test.y,
+        e=nu.e,
+        ate_aipw=ate["aipw"],
+        **rpreds,
+    )
     out = cfg.out_dir / f"p3a_followup_{cfg.outcome}_n{len(real)}.json"
     out.write_text(
         json.dumps(
-            {"provenance": provenance(cfg), "sensitivity": sens, "real_ci": cis, "n_boot": N_BOOT}, indent=2
+            {
+                "provenance": provenance(cfg),
+                "sensitivity": sens,
+                "real_ci": cis,
+                "ate": ate,
+                "n_boot": N_BOOT,
+            },
+            indent=2,
         )
     )
     print("wrote", out)

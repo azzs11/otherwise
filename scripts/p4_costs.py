@@ -1,6 +1,7 @@
 """When does targeting pay? Net policy value vs treatment cost on real Criteo.
 
-Uses saved test-set predictions (from p3a_followup.py). For each per-unit treatment cost c
+Uses saved test-set predictions (from p3a_followup.py), with IPW weights from the saved
+estimated propensity. For each per-unit treatment cost c
 (in visits), the threshold rule treats units with tau_hat > c. It is compared with the best
 blanket policy, max(treat-all, treat-none), with a paired bootstrap 95% CI on the gain.
 Because the rule thresholds on the *level* of tau_hat, it rewards well-calibrated effect
@@ -31,8 +32,9 @@ N_BOOT = 200
 def main() -> None:
     z = np.load(sys.argv[1])
     t, y = z["t"].astype(bool), z["y"].astype(float)
-    p = float(t.mean())
-    models = [k for k in z.files if k not in ("t", "y")]
+    # estimated propensity when saved (Criteo is not perfectly randomised), else the constant share
+    p = np.clip(z["e"], 0.01, 0.99) if "e" in z.files else np.full(len(t), t.mean())
+    models = [k for k in z.files if k not in ("t", "y", "e", "ate_aipw")]
     n = len(t)
     # per-unit IPW contributions: value(pi) = mean(c1 * pi + c0 * (1 - pi))
     c1 = np.where(t, y / p, 0.0)
@@ -47,7 +49,7 @@ def main() -> None:
             a1, a0 = c1, c0
         return float(np.mean(a1 * treat + a0 * (1 - treat)) - cost * treat.mean())
 
-    ate = float(y[t].mean() - y[~t].mean())
+    ate = float(z["ate_aipw"]) if "ate_aipw" in z.files else float(y[t].mean() - y[~t].mean())
     rows = []
     for mult in COST_MULTIPLES:
         cost = mult * ate
